@@ -1,0 +1,53 @@
+# environments / dependencies (recreate with `uv sync` and `npm install`)
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+
+# generated renders (recreate with render/viewer/render.js)
+render/out/
+
+# secrets
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# large generated runs (kept locally; builds are re-creatable by executing the programs)
+data/programs/sft_v1.jsonl
+data/programs/*_builds/sft_*
+data/programs/sft_v1_builds/
+data/dpo/*/builds/
+data/sft/*/modal.log
+
+# programs the build server wrote for /build (mc/server.py)
+mc/logs/
+
+# pilot renders (kept locally; recreate with programs/pilot_teachers.py)
+data/pilot/*/renders/
+
+# distillation runs (too large for git; builds are re-creatable by executing the programs)
+data/programs/opus_low_*.jsonl
+data/programs/opus_low_*_tokens.json
+data/programs/*_builds/
+data/sft/*/train.jsonl
+data/sft/*/val.jsonl
+
+# browser automation scratch
+.playwright-mcp/
+data/prompts/v2/train_rewritten_only.jsonl
+
+# eval runs: the samples are kept; executed rows and builds are re-creatable (training/eval_samples.py)
+data/eval/*_builds/
+data/eval/base_4b*.jsonl
+data/eval/sft_v3*.jsonl
+!data/eval/*_samples.jsonl
+
+# built mod jar (mc/mod: ./gradlew build)
+mc/mod/textcraft-build-*.jar
+
+# sampling logs (they carry local paths)
+training/logs/*_sample.log

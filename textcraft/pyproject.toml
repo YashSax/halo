@@ -1,0 +1,30 @@
+[project]
+name = "textcraft"
+version = "0.1.0"
+description = "Text-to-Minecraft structure generation, post-trained with VLM-judged preferences"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic",
+    "mlx-lm>=0.31.3",
+    "mlx-vlm>=0.8.2",
+    "modal>=1.6.4",
+    "numpy",
+    "openai>=3.62.0",
+    "pillow>=12.3.0",
+    "scikit-learn",
+]
+
+[project.optional-dependencies]
+embed = ["sentence-transformers"]
+
+[tool.setuptools]
+packages = ["prompts", "dsl", "programs", "judge", "render", "training"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

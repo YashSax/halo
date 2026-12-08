@@ -1,0 +1,52 @@
+{
+  "new_raw": 9184,
+  "new_after_exact_dedup": 8770,
+  "new_after_near_dedup": 8671,
+  "short_cells": {},
+  "train": {
+    "n": 10000,
+    "by_kind": {
+      "scene": 3500,
+      "structure": 2500,
+      "terrain": 1000,
+      "creature": 1000,
+      "player": 1000,
+      "redstone": 1000
+    },
+    "by_size": {
+      "large": 4500,
+      "xlarge": 2500,
+      "medium": 2000,
+      "small": 1000
+    },
+    "by_phrasing": {
+      "short": 3145,
+      "terse": 2761,
+      "detailed": 2569,
+      "constrained": 1525
+    }
+  },
+  "eval": {
+    "n": 500,
+    "by_kind": {
+      "scene": 175,
+      "structure": 125,
+      "terrain": 50,
+      "redstone": 50,
+      "creature": 50,
+      "player": 50
+    },
+    "by_size": {
+      "large": 225,
+      "xlarge": 125,
+      "medium": 100,
+      "small": 50
+    },
+    "by_phrasing": {
+      "short": 163,
+      "detailed": 135,
+      "terse": 117,
+      "constrained": 85
+    }
+  }
+}
