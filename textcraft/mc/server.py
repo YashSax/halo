@@ -1,6 +1,6 @@
 """Local build server for the Minecraft /build command.
 
-POST /build {"prompt": "a small stone watchtower", "size": "small|medium|large|xlarge",
+POST /build {"prompt": "a small stone watchtower", "size": "large|xlarge" (default xlarge),
              "model": "default|base|sft|teacher|agent", "improve": false, "animate": false}
      "model" is optional: "default" is the Ministral 3 8B student distilled from the teacher (--default-model,
      on Modal; it gets a one-line system message, and its requests are always rewritten into detailed ones
@@ -36,12 +36,17 @@ POST /build {"prompt": "a small stone watchtower", "size": "small|medium|large|x
      part as frames with frame(); the reply (or the final event) then carries "animation": {"ticks": [...],
      "frames": [[[x, y, z, "blockstate"], ...], ...]}, every animated position's block in each frame, which
      the mod plays in a loop with a command block.
+     "references": true (the teacher only; the mod's /build teacher refs ...) shows the model up to three
+     reference pictures found by web image search (mc/references.py: three queries written from the request, one
+     picture each; Tavily, TAVILY_API_KEY; --no-references turns it off for every request), listed in the reply
+     as "references": [{"query", "url"}]. The builds of one batch share one search.
      "model": "teacher" also gets dsl/spec_entities.md and may place armor stands, villagers and animals with
      summon(); the reply (or the final event) then carries "entities": [{"type", "pos": [x, y, z] in grid cells
      (centre of the cell, feet at y), "yaw", "nbt": SNBT as for /summon}, ...], which the mod spawns. Ignored with "refine"; "agent" is served by the teacher.
 POST /build/stream (same body) -> newline-delimited JSON events, sent while the model writes the program:
   {"type": "start", "size": ..., "max_edge": ..., "grid": 64 or 128, "backend": ...}
   {"type": "prompt", "prompt": ...}   only with "improve": true: the rewritten prompt the build is made from
+  {"type": "references", "items": [{"query", "url"}, ...]}   the teacher only: the web pictures it is shown
   {"type": "note", "text": ...}       agent only: what the review loop is doing now, for the player
   {"type": "ready", "seconds": ...}   only after a wait (cold start): the model has started writing
   {"type": "blocks", "set": [[x, y, z, "blockstate"], ...], "remove": [[x, y, z], ...], "tokens": n}
@@ -109,7 +114,8 @@ from render.client import render_sheet
 # update_autoscaler is deprecated for Functions, but Cls instances (modal 1.7) have no .autoscaler yet
 warnings.filterwarnings("ignore", message=".*update_autoscaler.*")
 
-SIZES = {"small": 16, "medium": 32, "large": 64, "xlarge": 128}
+SIZES = {"large": 64, "xlarge": 128}  # the max edge in blocks; small and medium were dropped (xlarge is the default)
+DEFAULT_SIZE = "xlarge"
 
 
 def grid_of(max_edge: int) -> int:
@@ -363,7 +369,7 @@ def log_build(prompt: str, size: str, model: str, out: dict, improved: str | Non
            "refine_of": refine["prompt"] if refine else None,
            "size": size, "model": model, "ok": out.get("ok"), "error": out.get("error"), "errors": out.get("errors"),
            "notes": out.get("notes"), "program": out.get("program"), "warnings": out.get("warnings"),
-           "rounds": out.get("rounds"), "info": out.get("info")}
+           "rounds": out.get("rounds"), "info": out.get("info"), "references": out.get("references")}
     try:
         with LOG_LOCK:
             BUILD_LOG.parent.mkdir(exist_ok=True)
@@ -666,9 +672,13 @@ def apply_edits(program: str, edits: list[tuple[str, str]]) -> tuple[str | None,
 class Builder:
     def __init__(self, backend, n: int, tries: int, temp: float, min_p: float, max_tokens: int,
                  gpu_max_idle: float = 30 * 60, models: dict | None = None, improver=None,
-                 agent_rounds: int = 2, renderer=None) -> None:
+                 agent_rounds: int = 2, renderer=None, references: bool = False, reference_wait: float = 20) -> None:
         """`models` maps a model name other than "default" to a zero-argument function that makes its backend
-        (called on first use). `improver(prompt, size, max_edge) -> (prompt, cost)` serves "improve": true."""
+        (called on first use). `improver(prompt, size, max_edge) -> (prompt, cost)` serves "improve": true.
+        `references`: the teacher is shown up to three pictures found by web image search (mc/references.py);
+        a search still running after `reference_wait` seconds is dropped and the build goes on without them."""
+        self.references, self.reference_wait = references, reference_wait
+        self.refs, self.refs_lock = {}, threading.Lock()  # pictures by request text, shared by a batch's builds
         self.backend, self.n, self.tries = backend, n, tries
         self.make, self.made, self.models_lock = models or {}, {}, threading.Lock()
         self.improver = improver
@@ -726,8 +736,45 @@ class Builder:
             slot["prompt"], cost = self.improver(prompt.strip(), size, SIZES[size], **more)
             return slot["prompt"], cost
 
+    def reference_content(self, rec: dict, model: str, want: bool = True):
+        """The teacher's user turn with web reference pictures in front of the request -> (content, [{"query",
+        "url"}], cost in $), or None when pictures are off, the model is not the teacher, or none were found.
+        The search runs on the request as the model will get it (the rewritten one after "improve")."""
+        if not want or not self.references or model != "teacher" or not os.environ.get("TAVILY_API_KEY"):
+            return None
+        from mc import references
+
+        with self.refs_lock:
+            if len(self.refs) > 32:
+                self.refs.clear()
+            slot = self.refs.setdefault(rec["prompt"], {"lock": threading.Lock()})
+        with slot["lock"]:  # the builds of one batch share one search
+            if "refs" not in slot:
+                box: dict = {}
+
+                def work() -> None:
+                    try:
+                        box["out"] = references.find(rec["prompt"])
+                    except Exception:  # noqa: BLE001 - the pictures are a help, never a reason to fail the build
+                        traceback.print_exc()
+
+                t = threading.Thread(target=work, daemon=True)
+                t.start()
+                t.join(self.reference_wait)
+                slot["refs"], _, slot["cost"] = box.get("out") or ([], [], 0.0)
+                cost = slot["cost"]
+            else:
+                cost = 0.0
+        if not slot["refs"]:
+            return None
+        from mc import references as R
+
+        return (R.blocks(slot["refs"], request_text(rec)),
+                [{"query": x["query"], "url": x["url"]} for x in slot["refs"]], cost)
+
     def build(self, prompt: str, size: str, model: str = "default", improve: bool = False,
-              refine: dict | None = None, animate: bool = False, share: str | None = None) -> dict:
+              refine: dict | None = None, animate: bool = False, share: str | None = None,
+              references: bool = False) -> dict:
         if refine:  # one pass on top of the earlier program: no prompt rewrite, no review loop
             model, improve = "teacher" if model == "agent" else model, False
         animate = animate and not refine
@@ -741,7 +788,7 @@ class Builder:
         backend = self.backend_for(model)
         n = getattr(backend, "n", self.n)
         improve = (improve or getattr(backend, "improve", False)) and not refine and self.improver is not None
-        size = size if size in SIZES else "medium"
+        size = size if size in SIZES else DEFAULT_SIZE
         rec = {"prompt": prompt.strip(), "size": size, "max_edge": SIZES[size], "animate": animate,
                "entities": model == "teacher"}  # only the teacher is told about summon()
         base = load_base(refine, rec["prompt"], grid_of(rec["max_edge"])) if refine else None
@@ -753,6 +800,9 @@ class Builder:
             rec["prompt"], cost = self.improve(prompt, size, share, rec["entities"])
             messages = [{"role": "user", "content": request_text(rec)}]
             extra = {"improved_prompt": rec["prompt"]}
+        found = None if base else self.reference_content(rec, model, references)
+        if found:
+            messages, extra, cost = [{"role": "user", "content": found[0]}], {**extra, "references": found[1]}, cost + found[2]
         for _ in range(self.tries):
             r = backend.generate(messages, n, self.temp, self.min_p, self.max_tokens)
             cost += r.get("cost_usd", 0.0)
@@ -803,7 +853,7 @@ class Builder:
 
     def build_stream(self, prompt: str, size: str, min_interval: float = 0.4, model: str = "default",
                      improve: bool = False, refine: dict | None = None, animate: bool = False,
-                     share: str | None = None):
+                     share: str | None = None, references: bool = False):
         """Yield the /build/stream events (see the module docstring)."""
         if refine:
             model, improve = "teacher" if model == "agent" else model, False
@@ -816,7 +866,7 @@ class Builder:
         backend = self.backend_for(model)
         n = getattr(backend, "n", self.n)
         improve = (improve or getattr(backend, "improve", False)) and not refine and self.improver is not None
-        size = size if size in SIZES else "medium"
+        size = size if size in SIZES else DEFAULT_SIZE
         rec = {"prompt": prompt.strip(), "size": size, "max_edge": SIZES[size], "animate": animate,
                "entities": model == "teacher"}  # only the teacher is told about summon()
         grid = grid_of(rec["max_edge"])
@@ -831,6 +881,16 @@ class Builder:
             rec["prompt"], cost = self.improve(prompt, size, share, rec["entities"])
             messages = [{"role": "user", "content": request_text(rec)}]
             yield {"type": "prompt", "prompt": rec["prompt"]}
+        refs = None
+        if not base and references and self.references and model == "teacher":
+            yield {"type": "note", "text": "searching the web for reference pictures..."}
+            found = self.reference_content(rec, model)
+            if found:
+                messages, refs, cost = [{"role": "user", "content": found[0]}], found[1], cost + found[2]
+            if refs:  # the mod lists them in chat, each with a link that opens the picture
+                yield {"type": "references", "items": refs}
+            else:
+                yield {"type": "note", "text": "no reference pictures found; building from the text alone"}
 
         def accept(text: str) -> bool:  # MLX: stop sampling at the first candidate that runs
             ran, _ = evaluate([text], rec["max_edge"], base)
@@ -874,6 +934,7 @@ class Builder:
                 put, gone = diff(sent, block_map(res["build"]))
                 yield {"type": "final", "ok": True, "set": put, "remove": gone, "notes": notes_of(text),
                        "program": prog, "warnings": warning_lines(res, after=base["lines"] if base else 0),
+                       **({"references": refs} if refs else {}),
                        **({"animation": res["animation"]} if res.get("animation") else {}),
                         **({"entities": res["entities"]} if res.get("entities") else {}),
                        "info": self._info(backend, model, size, build, tried, t0, cold, load, gen, cost, res,
@@ -896,7 +957,7 @@ class Builder:
         last program that ran; the final event carries "rounds" (one entry per reply, for the log) and
         "_build" (palette + blocks, for the non-streaming endpoint). Neither is sent to the client."""
         backend = self.backend_for("agent")
-        size = size if size in SIZES else "medium"
+        size = size if size in SIZES else DEFAULT_SIZE
         rec = {"prompt": prompt.strip(), "size": size, "max_edge": SIZES[size]}
         grid = grid_of(rec["max_edge"])
         yield {"type": "start", "size": size, "max_edge": rec["max_edge"], "grid": grid, "backend": backend.name}
@@ -1028,9 +1089,9 @@ def parse_request(req, defaults: dict | None = None) -> dict:
         if not isinstance(refine, dict) or not str(refine.get("program") or "").strip():
             raise ValueError('"refine" needs the "program" of the build to refine')
         refine = {"program": str(refine["program"]), "prompt": str(refine.get("prompt") or "").strip()[:1000]}
-    return {"prompt": prompt[:1000], "size": str(req.get("size", "medium")).lower(), "model": model,
+    return {"prompt": prompt[:1000], "size": str(req.get("size", DEFAULT_SIZE)).lower(), "model": model,
             "improve": bool(req.get("improve")), "refine": refine, "animate": bool(req.get("animate")),
-            "share": str(req["batch"])[:80] if req.get("batch") else None}
+            "share": str(req["batch"])[:80] if req.get("batch") else None, "references": bool(req.get("references"))}
 
 
 def make_handler(builder: Builder):
@@ -1058,7 +1119,7 @@ def make_handler(builder: Builder):
             self.wfile.flush()
 
         def _stream(self, prompt: str, size: str, model: str, improve: bool, refine: dict | None,
-                    animate: bool = False, share: str | None = None) -> None:
+                    animate: bool = False, share: str | None = None, references: bool = False) -> None:
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Transfer-Encoding", "chunked")
@@ -1066,7 +1127,7 @@ def make_handler(builder: Builder):
             improved = None
             try:
                 for ev in builder.build_stream(prompt, size, model=model, improve=improve, refine=refine,
-                                               animate=animate, share=share):
+                                               animate=animate, share=share, references=references):
                     self._chunk({k: v for k, v in ev.items() if k not in ("_build", "rounds")})
                     if ev["type"] == "prompt":
                         improved = ev["prompt"]
@@ -1162,8 +1223,8 @@ def make_handler(builder: Builder):
                       f"{', animated' if animate and not refine else ''}"
                       f"{', refining ' + repr(refine['prompt']) if refine else ''}: {prompt}", flush=True)
                 if path == "/build/stream":
-                    return self._stream(prompt, size, model, improve, refine, animate, share)
-                out = builder.build(prompt, size, model, improve, refine, animate, share)
+                    return self._stream(prompt, size, model, improve, refine, animate, share, args["references"])
+                out = builder.build(prompt, size, model, improve, refine, animate, share, args["references"])
                 log_build(prompt, size, model, out, out.get("improved_prompt"), refine)
                 out.pop("rounds", None)
                 print(f"[build] -> ok={out['ok']} {json.dumps(out.get('info'))}", flush=True)
@@ -1194,9 +1255,12 @@ def main() -> None:
                     help="reply length limit; the base model often needs more than 6,000 to finish a program")
     ap.add_argument("--gpu-max-idle", type=float, default=30,
                     help="minutes without a build before a kept-on GPU (POST /gpu) is turned off")
-    ap.add_argument("--default-model", default="checkpoints/sft_v3_ministral8b",
+    ap.add_argument("--default-model", default="checkpoints/xl_r2_pos",
                     help='the distilled Ministral student for "model": "default": a checkpoint dir on the Modal '
                          'volume (Modal backend only; with --backend mlx the default is the MLX model)')
+    ap.add_argument("--no-references", dest="references", action="store_false",
+                    help='never show the teacher web reference pictures, even for a request with "references": true '
+                         '(up to three, one per image search; needs TAVILY_API_KEY)')
     ap.add_argument("--sft-model", default="checkpoints/sft_v3_r2",
                     help='the distilled Qwen student for "model": "sft": a checkpoint dir on the Modal volume')
     ap.add_argument("--teacher-model", default="claude-opus-5-5",
@@ -1222,7 +1286,7 @@ def main() -> None:
                               "agent": lambda: ClaudeBackend(args.teacher_model, args.teacher_effort,
                                                              system=AGENT_SYSTEM)},
                       improver=PromptImprover(args.improve_model), agent_rounds=args.agent_rounds,
-                      renderer=render_sheet)
+                      renderer=render_sheet, references=args.references)
     if backend.name == "modal":  # a kept-on GPU from before a restart would have no watchdog: reset it
         builder.set_gpu(False)
         threading.Thread(target=builder.watchdog, daemon=True).start()

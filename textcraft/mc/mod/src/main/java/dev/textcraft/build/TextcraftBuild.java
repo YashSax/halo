@@ -31,6 +31,8 @@ import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.property.Property;
+import net.minecraft.text.ClickEvent;
+import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.BlockRotation;
 import net.minecraft.util.Formatting;
@@ -59,7 +61,8 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
- * /build [small|medium|large] <description>: asks the local textcraft build server for a build and places it
+ * /build <description>: asks the local textcraft build server for a build (always the xlarge size, up to 128
+ * blocks on every axis, the only size the student is trained on) and places it
  * in front of the player, facing them. By default blocks appear while the model is still writing the program
  * (/build/stream). /build undo takes back the last build, or stops and takes back one in progress.
  * /build batch <count> ...: the same request built `count` times at once, side by side in a row in front of the
@@ -76,7 +79,9 @@ public class TextcraftBuild implements ModInitializer {
     private static final int GRID_CENTRE = 32;
     /** The most builds one /build batch makes. */
     private static final int MAX_BATCH = 8;
-    private static final Map<String, Integer> SIZE_EDGE = Map.of("small", 16, "medium", 32, "large", 64, "xlarge", 128);
+    /** The one build size: the student is trained on xlarge requests only, so the command takes no size. */
+    private static final String SIZE = "xlarge";
+    private static final int SIZE_EDGE = 128;
 
     private static BuildConfig config;
     private static final HttpClient HTTP = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
@@ -170,14 +175,15 @@ public class TextcraftBuild implements ModInitializer {
             warm(c.getSource().getServer(), c.getSource().getPlayerOrThrow().getUuid(), true);
             return 1;
         }));
-        // /build [improve] [teacher|agent|base|sft] [small|medium|large|xlarge] <description>
+        // /build [improve] [teacher|agent|base|sft] <description>
         //   no model word: the server's default, the distilled Ministral student; base: the Qwen student before
         //   training; sft: the distilled Qwen student (the distilled ones always have their requests rewritten
         //   into detailed ones first, as their training prompts were)
         //   improve: an LLM first rewrites the description into a more detailed one
+        //   teacher refs: Claude, first shown three pictures found by web image search (off without the word)
         //   teacher: Claude; agent: Claude, which is then shown
         //   renders of its build and revises it
-        // /build batch <count> [improve] [model] [size] <description>: `count` builds of the request at once, in a row
+        // /build batch <count> [improve] [model] <description>: `count` builds of the request at once, in a row
         for (boolean batch : new boolean[]{false, true}) {
             ArgumentBuilder<ServerCommandSource, ?> base = batch
                     ? CommandManager.argument("count", IntegerArgumentType.integer(2, MAX_BATCH)) : root;
@@ -185,30 +191,25 @@ public class TextcraftBuild implements ModInitializer {
                 ArgumentBuilder<ServerCommandSource, ?> top = improve ? CommandManager.literal("improve") : base;
                 for (String model : new String[]{"teacher", "agent", "base", "sft", ""}) {
                     ArgumentBuilder<ServerCommandSource, ?> node = model.isEmpty() ? top : CommandManager.literal(model);
-                    for (String size : new String[]{"small", "medium", "large", "xlarge"}) {
-                        node.then(CommandManager.literal(size).then(CommandManager.argument("description", StringArgumentType.greedyString())
-                                .executes(c -> request(c, size, model, improve, batch, false))));
-                    }
                     node.then(CommandManager.argument("description", StringArgumentType.greedyString())
-                            .executes(c -> request(c, config.defaultSize, model, improve, batch, false)));
+                            .executes(c -> request(c, SIZE, model, improve, batch, false, false)));
+                    if (model.equals("teacher")) // /build teacher refs <description>: web reference pictures first
+                        node.then(CommandManager.literal("refs").then(CommandManager.argument("description", StringArgumentType.greedyString())
+                                .executes(c -> request(c, SIZE, model, improve, batch, false, true))));
                     if (!model.isEmpty()) top.then(node);
                 }
                 if (improve) base.then(top);
             }
             if (batch) root.then(CommandManager.literal("batch").then(base));
         }
-        // /build animate [teacher|base|sft] [size] <description>: an animated build (the teacher unless another
+        // /build animate [teacher|base|sft] <description>: an animated build (the teacher unless another
         // model is named); the frames play in a loop from a command block under the build
         var animate = CommandManager.literal("animate");
         for (String model : new String[]{"teacher", "base", "sft", ""}) {
             var node = model.isEmpty() ? animate : CommandManager.literal(model);
             String m = model.isEmpty() ? "teacher" : model;
-            for (String size : new String[]{"small", "medium", "large", "xlarge"}) {
-                node.then(CommandManager.literal(size).then(CommandManager.argument("description", StringArgumentType.greedyString())
-                        .executes(c -> request(c, size, m, false, false, true))));
-            }
             node.then(CommandManager.argument("description", StringArgumentType.greedyString())
-                    .executes(c -> request(c, config.defaultSize, m, false, false, true)));
+                    .executes(c -> request(c, SIZE, m, false, false, true, false)));
             if (!model.isEmpty()) animate.then(node);
         }
         root.then(animate);
@@ -352,12 +353,12 @@ public class TextcraftBuild implements ModInitializer {
     }
 
     private static int request(CommandContext<ServerCommandSource> c, String size, String model, boolean improve,
-                               boolean batch, boolean animate) throws CommandSyntaxException {
+                               boolean batch, boolean animate, boolean refs) throws CommandSyntaxException {
         ServerCommandSource src = c.getSource();
         ServerPlayerEntity player = src.getPlayerOrThrow();
         String prompt = StringArgumentType.getString(c, "description").trim();
         if (!animate && prompt.toLowerCase(Locale.ROOT).startsWith("animate ")) {
-            // "/build xlarge animate ...": the word came after the size, so it landed in the description
+            // "/build improve animate ...": the word came after another option, so it landed in the description
             animate = true;
             prompt = prompt.substring("animate ".length()).trim();
             if (model.isEmpty()) model = "teacher";
@@ -373,13 +374,14 @@ public class TextcraftBuild implements ModInitializer {
                         ? count + (animate_ ? " animated " : " ") + size + " builds side by side"
                         : (animate_ ? "an animated " : "a ") + size + " build")
                         + (model_.isEmpty() ? "" : " with the " + model_ + " model")
-                        + (improve ? ", improving the prompt first" : "") + ": ").formatted(Formatting.GRAY)
+                        + (improve ? ", improving the prompt first" : "")
+                        + (refs ? ", with reference pictures from the web" : "") + ": ").formatted(Formatting.GRAY)
                 .append(Text.literal(prompt_).formatted(Formatting.WHITE)), false);
 
         MinecraftServer server = src.getServer();
         Direction facing = player.getHorizontalFacing();
         Direction right = facing.rotateYClockwise();
-        int edge = SIZE_EDGE.getOrDefault(size, 32);
+        int edge = SIZE_EDGE;
         int pitch = edge + Math.max(4, edge / 4); // a batch stands in a row across the player's view, centred
         String share = UUID.randomUUID().toString();
         for (int slot = 0; slot < count; slot++) {
@@ -392,6 +394,7 @@ public class TextcraftBuild implements ModInitializer {
             if (!model.isEmpty()) body.addProperty("model", model);
             if (improve) body.addProperty("improve", true);
             if (animate) body.addProperty("animate", true);
+            if (refs) body.addProperty("references", true); // the teacher is shown pictures found by web search
             if (count > 1) body.addProperty("batch", share); // the server rewrites the prompt once for all of them
             if (config.stream) startStream(server, r, body);
             else startPlain(server, r, body);
@@ -521,6 +524,7 @@ public class TextcraftBuild implements ModInitializer {
                     .formatted(Formatting.GRAY).append(Text.literal(ev.get("prompt").getAsString()).formatted(Formatting.WHITE))); }
             case "note" -> tell(server.getPlayerManager().getPlayer(r.id),
                     Text.literal("textcraft: " + tag(r) + ev.get("text").getAsString()).formatted(Formatting.GRAY));
+            case "references" -> { if (r.slot == 0) tellReferences(server.getPlayerManager().getPlayer(r.id), ev.getAsJsonArray("items")); }
             case "blocks" -> applyDiff(r, ev);
             case "final" -> {
                 if (!ev.get("ok").getAsBoolean()) {
@@ -867,6 +871,7 @@ public class TextcraftBuild implements ModInitializer {
                     desired, new int[]{ox + minX, ox + maxX, oy, oy + maxY, oz + minZ, oz + maxZ});
         }
         jobs.add(job);
+        if (resp.has("references") && r.slot == 0) tellReferences(player, resp.getAsJsonArray("references"));
         tell(player, Text.literal(tag(r)).formatted(Formatting.GRAY)
                 .append(summary(resp.has("info") ? resp.getAsJsonObject("info") : new JsonObject(), build.size(), false)));
         if (unknown > 0) tell(player, Text.literal(unknown + " unknown block type(s) skipped.").formatted(Formatting.YELLOW));
@@ -977,5 +982,20 @@ public class TextcraftBuild implements ModInitializer {
 
     private static void tell(ServerPlayerEntity player, Text text) {
         if (player != null) player.sendMessage(text, false);
+    }
+
+    /** One chat line per reference picture the teacher was shown: the search query, then a link that opens it. */
+    private static void tellReferences(ServerPlayerEntity player, JsonArray items) {
+        if (player == null || items == null || items.isEmpty()) return;
+        tell(player, Text.literal("textcraft: reference pictures shown to the model:").formatted(Formatting.GRAY));
+        for (JsonElement el : items) {
+            JsonObject o = el.getAsJsonObject();
+            String url = o.get("url").getAsString();
+            if (!url.startsWith("http://") && !url.startsWith("https://")) continue;
+            tell(player, Text.literal("  " + o.get("query").getAsString() + " ").formatted(Formatting.GRAY)
+                    .append(Text.literal("[open picture]").styled(st -> st.withColor(Formatting.AQUA).withUnderline(true)
+                            .withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, url))
+                            .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Text.literal(url))))));
+        }
     }
 }

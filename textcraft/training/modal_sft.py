@@ -44,6 +44,9 @@ image = (
         "HF_HOME": "/vol/hf",
         "HF_DATASETS_CACHE": "/vol/hf/datasets",
         "TMPDIR": "/vol/tmp",
+        # Halo's scratch: unset, it takes the largest mount it finds, which on Modal can be the read-only
+        # /__modal/.debug_shell, and staging its config there fails
+        "HALO_SCRATCH": "/vol",
         "HALO_DATA_ROOT": "/vol",
         "HALO_IN_CONTAINER": "1",
     })
@@ -58,15 +61,17 @@ def train(name: str, data: str, epochs: float, lr: float, max_steps: int, save_s
 
     import whitehalo as wh
 
-    for d in ("hf/datasets", "tmp", "checkpoints"):
+    for d in ("hf/datasets", "tmp", "checkpoints", "runs"):
         (Path("/vol") / d).mkdir(parents=True, exist_ok=True)
     os.chdir("/workspace")
     # Halo stages its config in the temp dir; a container can start with TMPDIR pointing somewhere read-only
     import tempfile
 
     os.environ["TMPDIR"], tempfile.tempdir = "/vol/tmp", None
+    os.environ["TENSORBOARD_LOGGING_DIR"] = f"/vol/runs/{name}"  # transformers 5 has no logging_dir argument
     out = Path("/vol/checkpoints") / name
-    mistral = "mistral" in model.lower()  # settings of Halo's examples/sft/ministral3 recipe
+    cfg_file = Path(model) / "config.json"  # a checkpoint on the volume: its path need not name the model family
+    mistral = "mistral" in model.lower() or (cfg_file.exists() and "mistral" in cfg_file.read_text().lower())  # settings of Halo's examples/sft/ministral3 recipe
     extra = {
         "conversation_field": "prompt",
         "assistant_message_template": "[/INST]" if mistral else "<|im_start|>assistant\n",
@@ -91,7 +96,7 @@ def train(name: str, data: str, epochs: float, lr: float, max_steps: int, save_s
         "save_only_model": True,
         "logging_steps": 5,
         "logging_first_step": True,
-        "report_to": "none",
+        "report_to": "tensorboard",  # event files in /vol/runs/<run>; training/runs.py pulls, views and shares them
         "log_decoded_samples": True,
     }
     if max_steps > 0:
