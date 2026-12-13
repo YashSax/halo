@@ -3,10 +3,9 @@
 POST /build {"prompt": "a small stone watchtower", "size": "large|xlarge" (default xlarge),
              "model": "default|base|sft|teacher|agent", "improve": false, "animate": false}
      "model" is optional: "default" is the Ministral 3 8B student distilled from the teacher (--default-model,
-     on Modal; it gets a one-line system message, and its requests are always rewritten into detailed ones
-     first, as if "improve" were true, since it was trained on detailed requests); "base" is the base
+     on Modal, SFT then GRPO; it gets a one-line system message); "base" is the base
      Qwen3.5-4B, no post-training; "sft" is the Qwen3.5-4B student distilled from the same teacher programs
-     (--sft-model; thinking on, no system prompt, requests rewritten too); "teacher" is Claude (Opus 5.5 unless --teacher-model says otherwise) through the
+     (--sft-model; thinking on, no system prompt); "teacher" is Claude (Opus 5.5 unless --teacher-model says otherwise) through the
      Anthropic API. Both get the same system prompt and write a program that calls MC-Bench's two functions,
      safeSetBlock and safeFill (dsl/spec.md). A call with an invalid block, block state or option is a
      warning, not an error: it is skipped and the rest of the program runs ("warnings" in the reply).
@@ -41,7 +40,8 @@ POST /build {"prompt": "a small stone watchtower", "size": "large|xlarge" (defau
      picture each; Tavily, TAVILY_API_KEY; --no-references turns it off for every request), listed in the reply
      as "references": [{"query", "url"}]. The builds of one batch share one search.
      "model": "teacher" also gets dsl/spec_entities.md and may place armor stands, villagers and animals with
-     summon(); the reply (or the final event) then carries "entities": [{"type", "pos": [x, y, z] in grid cells
+     summon(); the default student is told about summon() in its system message (STUDENT_SYSTEM) and may use
+     it too (and its rewritten requests, like the teacher's, may have people and animals in them). The reply (or the final event) then carries "entities": [{"type", "pos": [x, y, z] in grid cells
      (centre of the cell, feet at y), "yaw", "nbt": SNBT as for /summon}, ...], which the mod spawns. Ignored with "refine"; "agent" is served by the teacher.
 POST /build/stream (same body) -> newline-delimited JSON events, sent while the model writes the program:
   {"type": "start", "size": ..., "max_edge": ..., "grid": 64 or 128, "backend": ...}
@@ -134,14 +134,15 @@ ENTITY_SPEC = (Path(__file__).resolve().parent.parent / "dsl" / "spec_entities.m
 def request_text(rec: dict) -> str:
     """The user turn: programs.generate.user_message, plus the grid's size when it is not the usual 64, plus
     the animation reference (dsl/spec_animation.md) when rec["animate"] and the entity reference
-    (dsl/spec_entities.md, summon()) when rec["entities"] (both kept out of the cached system prompt)."""
+    (dsl/spec_entities.md, summon()) when rec["entities"] (both kept out of the cached system prompt), unless
+    rec["summon_in_system"]: the student's system message (STUDENT_SYSTEM) already tells it about summon()."""
     grid = grid_of(rec["max_edge"])
     text = user_message(rec)
     if grid != 64:
         text += (f"\n\nFor this request the grid is {grid}×{grid}×{grid}, not 64: SIZE = {grid}, "
                  f"coordinates run from 0 to {grid - 1} on every axis, the footprint should be centred near "
                  f"x = {grid // 2}, z = {grid // 2}, and the program may take up to {time_limit_of(grid):.0f} seconds.")
-    if rec.get("entities"):
+    if rec.get("entities") and not rec.get("summon_in_system"):
         text += f"\n\n{ENTITY_SPEC}"
     if rec.get("animate"):
         text += f"\n\n{ANIMATION_SPEC}\nMake this build animated: decide what in it should move, and draw that motion with frame()."
@@ -244,21 +245,26 @@ def with_system(messages: list[dict]) -> list[dict]:
 
 # The system message of a distilled student whose chat template would otherwise add its own default (Ministral's
 # is long and has the date in it): the same line in its training rows (programs.build_sft --system) and here.
+# Its last sentence tells it about summon() (dsl/spec_entities.md), which it learns to use from its training rows;
+# the teacher gets the whole entity reference in the request instead.
 STUDENT_SYSTEM = ("You write Minecraft builds as Python programs. Reply with a short plan (Parts, Layout, Palette, "
-                  "Details, and Mechanism when one is asked for), then the complete program in one ```python block.")
+                  "Details, and Mechanism when one is asked for), then the complete program in one ```python block. "
+                  "Besides blocks, you can place people and animals where the request has them with "
+                  "summon(x, y, z, entityType, options): posed and dressed armor stands as people, villagers and "
+                  "animals, standing in empty cells with their feet at y.")
 
 
 class ModalBackend:
     name = "modal"
 
     def __init__(self, model: str = "", think: bool = False, system: bool | str = True,
-                 improve: bool = False) -> None:
+                 improve: bool = False, summon: bool = False) -> None:
         """model: a checkpoint on the Modal volume or a hub id ("" = the deployed default, the base model).
         think: sample with thinking on. system: True sends the build system prompt (the function reference),
         False none, a string that message. improve: every request is first rewritten into a detailed one.
-        The distilled students were trained on detailed requests and without the function reference: the Qwen
-        one takes think=True, system=False, improve=True; the Ministral one, whose plan is plain text before
-        the code, think=False, system=STUDENT_SYSTEM, improve=True."""
+        The distilled students were trained without the function reference: the Qwen one takes think=True,
+        system=False; the Ministral one, whose plan is plain text before the code, think=False,
+        system=STUDENT_SYSTEM. Requests are rewritten only when they ask for it ("improve": true)."""
         import modal
 
         cls = modal.Cls.from_name("textcraft-build", "Builder")
@@ -268,6 +274,7 @@ class ModalBackend:
         else:
             self.wrap = with_system if system else list
         self.improve = improve
+        self.summon = summon  # its system message tells it about summon(), so its requests may have people in them
 
     def generate(self, messages: list[dict], n: int, temp: float, min_p: float, max_tokens: int) -> dict:
         r = self.builder.generate.remote(self.wrap(messages), n=n, temp=temp, min_p=min_p, max_tokens=max_tokens,
@@ -789,8 +796,9 @@ class Builder:
         n = getattr(backend, "n", self.n)
         improve = (improve or getattr(backend, "improve", False)) and not refine and self.improver is not None
         size = size if size in SIZES else DEFAULT_SIZE
+        summon = getattr(backend, "summon", False)  # a student whose system message tells it about summon()
         rec = {"prompt": prompt.strip(), "size": size, "max_edge": SIZES[size], "animate": animate,
-               "entities": model == "teacher"}  # only the teacher is told about summon()
+               "entities": model == "teacher" or summon, "summon_in_system": summon}
         base = load_base(refine, rec["prompt"], grid_of(rec["max_edge"])) if refine else None
         messages = [{"role": "user", "content": refine_text(rec, base) if base else request_text(rec)}]
         t0, cost, cold, tried, errors = time.time(), 0.0, False, 0, []
@@ -867,8 +875,9 @@ class Builder:
         n = getattr(backend, "n", self.n)
         improve = (improve or getattr(backend, "improve", False)) and not refine and self.improver is not None
         size = size if size in SIZES else DEFAULT_SIZE
+        summon = getattr(backend, "summon", False)  # a student whose system message tells it about summon()
         rec = {"prompt": prompt.strip(), "size": size, "max_edge": SIZES[size], "animate": animate,
-               "entities": model == "teacher"}  # only the teacher is told about summon()
+               "entities": model == "teacher" or summon, "summon_in_system": summon}
         grid = grid_of(rec["max_edge"])
         base = load_base(refine, rec["prompt"], grid) if refine else None
         messages = [{"role": "user", "content": refine_text(rec, base) if base else request_text(rec)}]
@@ -1256,7 +1265,7 @@ def main() -> None:
                     help="reply length limit; the base model often needs more than 6,000 to finish a program")
     ap.add_argument("--gpu-max-idle", type=float, default=30,
                     help="minutes without a build before a kept-on GPU (POST /gpu) is turned off")
-    ap.add_argument("--default-model", default="checkpoints/xl_r2_pos",
+    ap.add_argument("--default-model", default="checkpoints/xl2_r2_pos",
                     help='the distilled Ministral student for "model": "default": a checkpoint dir on the Modal '
                          'volume (Modal backend only; with --backend mlx the default is the MLX model)')
     ap.add_argument("--no-references", dest="references", action="store_false",
@@ -1279,10 +1288,10 @@ def main() -> None:
             ap.error("--backend mlx needs --mlx-model")
         backend = MLXBackend(args.mlx_model)
     else:
-        backend = ModalBackend(args.default_model, system=STUDENT_SYSTEM, improve=True)
+        backend = ModalBackend(args.default_model, system=STUDENT_SYSTEM, summon=True)
     builder = Builder(backend, args.n, args.tries, args.temp, args.min_p, args.max_tokens, args.gpu_max_idle * 60,
                       models={"base": (lambda: backend) if args.backend == "mlx" else ModalBackend,
-                              "sft": lambda: ModalBackend(args.sft_model, think=True, system=False, improve=True),
+                              "sft": lambda: ModalBackend(args.sft_model, think=True, system=False),
                               "teacher": lambda: ClaudeBackend(args.teacher_model, args.teacher_effort),
                               "agent": lambda: ClaudeBackend(args.teacher_model, args.teacher_effort,
                                                              system=AGENT_SYSTEM)},

@@ -36,7 +36,7 @@ all, at **~$4.29/hour whether you build or not**. `/build gpu off` lets it stop 
 off when you close the world, and by the server after 30 min without a build (`--gpu-max-idle`), and the
 server resets it to off when it starts. The server prints each request's time and cost.
 
-The MLX backend runs on your Mac and costs nothing: a small build (3 candidates) took 65 s here (DPO r3 in bf16, measured Dec 3 2026; the base model is the same size), with no cold start once the server has loaded the model at startup.
+The MLX backend runs on your Mac and costs nothing: a small build (3 candidates) took 65 s here (a 4B model in bf16, measured Dec 3 2026), with no cold start once the server has loaded the model at startup.
 
 ## Setup
 
@@ -69,10 +69,7 @@ uv run hf download mlx-community/Qwen3.5-4B-bf16 --local-dir ~/textcraft-models/
 uv run python -m mc.server --backend mlx --mlx-model ~/textcraft-models/qwen3.5-4b-mlx
 ```
 
-`mlx-community/Qwen3.5-4B-8bit` is about half the size and faster (not evaluated for quality). The DPO r3 models on
-Hugging Face (`tnguyen2002/textcraft-qwen3.5-4b[-mlx]`) write the earlier DSL and don't work with this server; they
-need the code at commit [`ac23ff3`](https://github.com/tnguyen2002/textcraft/tree/ac23ff3).
-
+`mlx-community/Qwen3.5-4B-8bit` is about half the size and faster (not evaluated for quality). 
 ### 2. Minecraft + Fabric + the mod
 
 1. Install **Minecraft Java Edition 1.20.1** (the block list the model was trained on is 1.20.1). In the
@@ -103,6 +100,7 @@ the build server running:
 /build a cozy medieval cottage with a thatched roof and a small garden
 /build a gothic cathedral with flying buttresses and a rose window
 /build teacher a stone well with a wooden roof        # written by Claude Opus 5.5 instead of the student
+/build improve a lighthouse on a cliff                # the request is first rewritten into a detailed one
 /build refs a gothic cathedral                        # Claude, first shown three pictures found by web image search
 /build agent a pirate ship with three masts           # Claude, then it reviews renders of its build and revises it
 /build teacher a walled medieval town
@@ -110,15 +108,27 @@ the build server running:
 /build animate a lighthouse with a sweeping beam
 /refine add a chimney and swap the roof for dark oak   # change your last build
 /refine teacher make the windows taller                # the change written by Claude
+/build batch 4 a japanese tea house                   # 4 candidates as holograms: ←/→ switch, Enter places, Backspace discards
+/build pick 2      # or place candidate 2 by command; /build discard drops them
 /build undo
 /build warm
 /build gpu on      # no cold starts until /build gpu off (~$4.29/hour)
 /build gpu off
 ```
 
+- **Batch holograms**: `/build batch <count> ...` writes `count` candidates of the request at once (the
+  streams run side by side). With the mod also on your client (singleplayer, or the mod installed client-side),
+  nothing is placed yet: the candidate you are looking at is drawn as a see-through ghost build (true block colours, like a schematic preview) where
+  the build would stand, growing as its program streams in, and the top of the screen says which candidate it
+  is, how far along it is and which keys do what. ← / → switch candidate, Enter places the one shown (terrain
+  cleared, figures spawned, a build of its own for `/build undo` and `/refine`), Backspace discards them all;
+  `/build pick <n>` and `/build discard` do the same by command, and `/build undo` also discards. The keys can
+  be rebound under Options → Controls → Textcraft. Holograms leave out water and blocks without a block model
+  (chests, signs, beds' block entities) and show no figures; those appear once a candidate is placed. Without
+  the mod on the client, the candidates are placed side by side in a row instead, as before.
 - Size: every build is `xlarge` (up to 128 blocks on every axis), the only size the student is trained on, so
   the command takes no size. The program runs on a 128×128×128 grid and the request says so.
-- Reference pictures: `refs` (or `teacher refs`; also with `improve` and `batch`; only Claude is shown
+- Reference pictures: `refs` (or `teacher refs`; also with `batch`; only Claude is shown
   pictures, so `refs` alone means the teacher) has the server write three image
   searches from the request, fetch one picture for each (Tavily, `TAVILY_API_KEY` in `.env`) and show them to
   Claude before it writes the build; chat lists each search with a link to its picture. Without the word the
@@ -154,11 +164,11 @@ the build server running:
   The student is the base model reading that reference from its system prompt, so it fails much more often
   than the teacher: of four small builds on Dec 6 2026, two came out as real builds, one came back empty and one
   had no program that ran (invalid block names and states, a syntax error).
-- Every request is first rewritten into a more detailed one (the mod always sends `"improve": true`): same
-  subject, with concrete form, Minecraft materials and features, scaled to the size limit. The rewrite is done
-  by `--improve-model` on OpenRouter (`OPENROUTER_API_KEY`), is shown in chat and is used for the build, with
-  any model. It adds a few seconds. The word `improve` is still accepted but changes nothing. Over HTTP the
-  default is `"improve": false`.
+- `improve` (first, before any model word: `/build improve ...`, `/build batch 4 improve teacher ...`) has the
+  request rewritten into a more detailed one before the build: same subject, with concrete form, Minecraft
+  materials and features, scaled to the size limit. The rewrite is done by `--improve-model` on OpenRouter
+  (`OPENROUTER_API_KEY`), shown in chat, and made once for a whole batch. Without the word every model, the
+  default student included, gets the request as typed; over HTTP it is `"improve": true`.
 - `/refine <change>` alters your last build instead of making a new one. The model is sent the original
   request, the program that produced the build and the change you asked for, and it writes only the code for
   the change. That code runs after the earlier program on the same grid (it can use its variables and

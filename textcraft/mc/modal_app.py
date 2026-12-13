@@ -1,13 +1,13 @@
 """Serve the students on Modal for the in-game /build command: the base Qwen3.5-4B and the distilled ones.
 
-Builder(model="checkpoints/xl_r2_pos") is the Ministral 3 8B student (xlarge SFT, then two GRPO rounds), the build server's default: its
+Builder(model="checkpoints/xl2_r2_pos") is the Ministral 3 8B student (xlarge v2 SFT, which places people and animals, then two GRPO rounds), the build server's default: its
 plan is plain text before the code, so thinking stays off, and the caller sends its one-line system message.
 
 Builder() is the base model, which writes programs for the two-function API (dsl/spec.md) from the system prompt
 alone, with thinking off. Builder(model="checkpoints/sft_v3_r2", think=True) is the student distilled from the
 teacher (training/modal_sft.py): it was trained on plan-then-program replies, so it is sampled with thinking on,
-and the caller sends it no system prompt. Each (model, think) pair gets its own container. The earlier SFT and
-DPO checkpoints on the volume were trained on the earlier DSL and no longer match it.
+and the caller sends it no system prompt. Each (model, think) pair gets its own container. The earlier SFT
+checkpoints on the volume were trained on the earlier DSL and no longer match it.
 
 A Modal class that loads the model into vLLM once per container and samples n programs per request.
 The container scales to zero after SCALEDOWN seconds idle, so you pay only while builds are being made.

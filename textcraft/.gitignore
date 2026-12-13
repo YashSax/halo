@@ -20,7 +20,6 @@ render/out/
 data/programs/sft_v1.jsonl
 data/programs/*_builds/sft_*
 data/programs/sft_v1_builds/
-data/dpo/*/builds/
 data/sft/*/modal.log
 
 # programs the build server wrote for /build (mc/server.py)
@@ -52,3 +51,14 @@ mc/mod/textcraft-build-*.jar
 # sampling logs (they carry local paths)
 training/logs/*_sample.log
 data/runs/
+
+# GRPO rounds: the requests and the results are kept here; samples, judged groups and judge sheets are on HuggingFace
+data/grpo/*
+!data/grpo/*/
+data/grpo/*/*
+!data/grpo/*/prompts.jsonl
+!data/grpo/*/seeds.jsonl
+!data/grpo/*/compare.json
+!data/grpo/*/stats.json
+data/grpo/logs/
+data/sft/
