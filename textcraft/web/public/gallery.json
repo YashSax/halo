@@ -2,21 +2,21 @@
   {
     "id": "erupting-volcano",
     "prompt": "an erupting volcanic mountain",
-    "blocks": 147873,
+    "blocks": 156727,
     "size": [
-      99,
-      92,
-      106
+      125,
+      120,
+      125
     ]
   },
   {
-    "id": "kraken-ship",
-    "prompt": "a kraken dragging a pirate ship down at sea",
-    "blocks": 64687,
+    "id": "desert-oasis",
+    "prompt": "a desert landscape with an oasis in the center",
+    "blocks": 86508,
     "size": [
-      120,
-      41,
-      120
+      125,
+      17,
+      125
     ]
   },
   {
@@ -31,12 +31,22 @@
   },
   {
     "id": "sky-islands",
-    "prompt": "Floating sky islands linked by rope bridges, with waterfalls pouring off their edges, little cottages and windmills on top, and roots hanging underneath.",
-    "blocks": 30441,
+    "prompt": "connected sky islands",
+    "blocks": 21641,
     "size": [
-      74,
+      78,
       34,
-      81
+      54
+    ]
+  },
+  {
+    "id": "treehouse-forest",
+    "prompt": "a forest of treehouses connected with wooden bridges",
+    "blocks": 10577,
+    "size": [
+      66,
+      30,
+      76
     ]
   }
 ]
