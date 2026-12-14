@@ -51,4 +51,5 @@ kind of comparison. All training and eval requests are for the largest build siz
 
 ## Acknowledgment
 
-- Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD -->
+- Rules read and accepted by: @YashSax, 2026-12-13
+- Rules read and accepted by: @tnguyen2002, 2026-12-13
