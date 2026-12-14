@@ -10,9 +10,9 @@
 
 ## What changed and why
 
-textcraft post-trains Ministral 3 8B to turn a text request into a Minecraft build of up to 128×128×128 blocks. The
+Blockdreamer post-trains Ministral 3 8B to turn a text request into a Minecraft build of up to 128×128×128 blocks. The
 model writes a short plan and a Python program; the program runs in a sandbox and the blocks and entities it
-places are the build. Everything is in the `textcraft/` folder; Halo itself is unchanged. Training has three stages,
+places are the build. Everything is in the `blockdreamer/` folder; Halo itself is unchanged. Training has three stages,
 all run with Halo on Modal: SFT on programs written by a teacher model, SFT on the best of four judged samples per
 request, and offline GRPO with positive advantages only. The rewards come from a vision model that scores pictures
 of the four builds of a request side by side without knowing which is which. The result is an 8B open model that
@@ -32,7 +32,7 @@ the student its short training system line. Programs run on the 128-block grid w
 ## How to reproduce
 
 ```bash
-cd textcraft && python -m training.eval_builds --model YashSax/blockdreamer-ministral-8b
+cd blockdreamer && python -m training.eval_builds --model YashSax/blockdreamer-ministral-8b
 ```
 
 One GPU. Measured on an H100, where it takes 42 minutes (76 for the base model, whose prompt is longer). It needs no

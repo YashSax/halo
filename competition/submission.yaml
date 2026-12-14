@@ -31,10 +31,10 @@ track: "ft-mistral"
 partner_tracks: [modal, openrouter]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "textcraft: Ministral 3 8B post-trained to write Minecraft builds as programs"
+title: "Blockdreamer: Ministral 3 8B post-trained to write Minecraft builds as programs"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Ministral 3 8B is post-trained with Halo to turn a text request into a Python program that places a Minecraft build of up to 128x128x128 blocks, with people and animals. Three stages: SFT on teacher programs, SFT on the best of four judged samples per request, and offline GRPO with positive advantages only, with rewards from a vision model that scores pictures of each group of builds blind. Everything is in textcraft/; Halo itself is unchanged."
+description: "Ministral 3 8B is post-trained with Halo to turn a text request into a Python program that places a Minecraft build of up to 128x128x128 blocks, with people and animals. Three stages: SFT on teacher programs, SFT on the best of four judged samples per request, and offline GRPO with positive advantages only, with rewards from a vision model that scores pictures of each group of builds blind. Everything is in blockdreamer/; Halo itself is unchanged."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,7 +54,7 @@ base_commit: "d18283633f241412d888c2d9a3c3858698be38bd"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "cd textcraft && python -m training.eval_builds --model YashSax/blockdreamer-ministral-8b"       # ONE command that reproduces your result
+  command: "cd blockdreamer && python -m training.eval_builds --model YashSax/blockdreamer-ministral-8b"       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H100"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -108,13 +108,13 @@ optimization:
 finetune:
   checkpoint: "https://huggingface.co/YashSax/blockdreamer-ministral-8b"  # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "textcraft/training/modal_grpo.py"  # path of the Halo config you trained with
-  command: "bash textcraft/training/recipes/xl2_r2_pos.sh"  # the training command you ran. Its seed goes in result.seed.
+  recipe: "blockdreamer/training/modal_grpo.py"  # path of the Halo config you trained with
+  command: "bash blockdreamer/training/recipes/xl2_r2_pos.sh"  # the training command you ran. Its seed goes in result.seed.
   dataset: "https://huggingface.co/datasets/YashSax/blockdreamer-grpo-data"  # where your FULL training dataset is, on HuggingFace
-  dataset_code: "textcraft/training/xl_prompts.py"  # path of the code that generated it
+  dataset_code: "blockdreamer/training/xl_prompts.py"  # path of the code that generated it
   generated_with: ["anthropic: claude-opus-5-5", "anthropic: claude-haiku-5-5", "openrouter: openai/gpt-6.1-terra", "openrouter: z-ai/glm-5.3-flash"]  # models that generated the data, each as "<service>: <model>"
-  eval_command: "cd textcraft && python -m training.eval_builds --model <hub id>"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: "textcraft/data/eval/xlarge_eval/prompts.jsonl"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "cd blockdreamer && python -m training.eval_builds --model <hub id>"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "blockdreamer/data/eval/xlarge_eval/prompts.jsonl"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -161,7 +161,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-fable-5-2"}]  # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "The training data has two parts: the SFT set of the first stage is at https://huggingface.co/datasets/tnguyen2002/textcraft, and the two judged rounds and all eval outputs are at finetune.dataset. result is the token-free eval (no API key). The judged eval needs an OpenRouter key: blind against the SFT student, the final model scores +6.3 points on a 0 to 100 scale, mean of seeds 2, 3 and 4 (+5.9, +7.9, +5.1)."  # free form: anything else the judges should know
+notes: "The training data has two parts: the SFT set of the first stage is at https://huggingface.co/datasets/tnguyen2002/Blockdreamer, and the two judged rounds and all eval outputs are at finetune.dataset. result is the token-free eval (no API key). The judged eval needs an OpenRouter key: blind against the SFT student, the final model scores +6.3 points on a 0 to 100 scale, mean of seeds 2, 3 and 4 (+5.9, +7.9, +5.1)."  # free form: anything else the judges should know
 limitations: "The headline number says whether a build comes out, not how good it looks; build quality is measured by the judged eval in notes, which needs an OpenRouter key. The teacher model still scores about 18 judged points higher than ours. All training and eval requests are for the largest build size."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
