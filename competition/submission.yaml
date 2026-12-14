@@ -54,7 +54,7 @@ base_commit: "d18283633f241412d888c2d9a3c3858698be38bd"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "cd textcraft && python -m training.eval_builds --model YashSax/textcraft-ministral-8b"       # ONE command that reproduces your result
+  command: "cd textcraft && python -m training.eval_builds --model YashSax/blockdreamer-ministral-8b"       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H100"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -106,11 +106,11 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "https://huggingface.co/YashSax/textcraft-ministral-8b"  # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "https://huggingface.co/YashSax/blockdreamer-ministral-8b"  # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "textcraft/training/modal_grpo.py"  # path of the Halo config you trained with
   command: "bash textcraft/training/recipes/xl2_r2_pos.sh"  # the training command you ran. Its seed goes in result.seed.
-  dataset: "https://huggingface.co/datasets/YashSax/textcraft-grpo-data"  # where your FULL training dataset is, on HuggingFace
+  dataset: "https://huggingface.co/datasets/YashSax/blockdreamer-grpo-data"  # where your FULL training dataset is, on HuggingFace
   dataset_code: "textcraft/training/xl_prompts.py"  # path of the code that generated it
   generated_with: ["anthropic: claude-opus-5-5", "anthropic: claude-haiku-5-5", "openrouter: openai/gpt-6.1-terra", "openrouter: z-ai/glm-5.3-flash"]  # models that generated the data, each as "<service>: <model>"
   eval_command: "cd textcraft && python -m training.eval_builds --model <hub id>"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
@@ -152,7 +152,7 @@ final_review: false
 #   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
-trajectories: ["https://huggingface.co/datasets/YashSax/textcraft-trajectories"]
+trajectories: ["https://huggingface.co/datasets/YashSax/blockdreamer-trajectories"]
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results

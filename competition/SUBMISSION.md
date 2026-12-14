@@ -32,7 +32,7 @@ the student its short training system line. Programs run on the 128-block grid w
 ## How to reproduce
 
 ```bash
-cd textcraft && python -m training.eval_builds --model YashSax/textcraft-ministral-8b
+cd textcraft && python -m training.eval_builds --model YashSax/blockdreamer-ministral-8b
 ```
 
 One GPU. Measured on an H100, where it takes 42 minutes (76 for the base model, whose prompt is longer). It needs no
