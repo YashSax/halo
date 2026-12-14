@@ -31,10 +31,10 @@ track: "ft-mistral"
 partner_tracks: [modal, openrouter]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "textcraft: Ministral 3 8B post-trained to write Minecraft builds as programs"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "Ministral 3 8B is post-trained with Halo to turn a text request into a Python program that places a Minecraft build of up to 128x128x128 blocks, with people and animals. Three stages: SFT on teacher programs, SFT on the best of four judged samples per request, and offline GRPO with positive advantages only, with rewards from a vision model that scores pictures of each group of builds blind. Everything is in textcraft/; Halo itself is unchanged."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -112,7 +112,7 @@ finetune:
   command: "bash textcraft/training/recipes/xl2_r2_pos.sh"  # the training command you ran. Its seed goes in result.seed.
   dataset: "https://huggingface.co/datasets/YashSax/textcraft-grpo-data"  # where your FULL training dataset is, on HuggingFace
   dataset_code: "textcraft/training/xl_prompts.py"  # path of the code that generated it
-  generated_with: ["anthropic: claude-opus-5-5", "anthropic: claude-haiku-5-5", "openrouter: openai/gpt-6.1-terra"]  # models that generated the data, each as "<service>: <model>"
+  generated_with: ["anthropic: claude-opus-5-5", "anthropic: claude-haiku-5-5", "openrouter: openai/gpt-6.1-terra", "openrouter: z-ai/glm-5.3-flash"]  # models that generated the data, each as "<service>: <model>"
   eval_command: "cd textcraft && python -m training.eval_builds --model <hub id>"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "textcraft/data/eval/xlarge_eval/prompts.jsonl"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
@@ -124,7 +124,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "Modal: every GPU job (Halo SFT and offline GRPO on B200, vLLM sampling and the eval on H100) and serving the student for the Minecraft mod. OpenRouter: openai/gpt-6.1-terra as the judge that ranks pictures of each group of builds, which gives the GRPO rewards and the judged eval."  # which partner platforms you used, and for what
+  used: "Modal: every GPU job (Halo SFT and offline GRPO on B200, vLLM sampling and the eval on H100) and serving the student for the Minecraft mod. OpenRouter: openai/gpt-6.1-terra as the judge that ranks pictures of each group of builds, which gives the GRPO rewards and the judged eval; z-ai/glm-5.3-flash rewrites short requests into detailed ones for training, the eval and the mod."  # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -162,7 +162,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
 artifacts: []       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-fable-5-2"}]  # coding agents used: - {name: "Claude Code", model: "..."}
 notes: "The training data has two parts: the SFT set of the first stage is at https://huggingface.co/datasets/tnguyen2002/textcraft, and the two judged rounds and all eval outputs are at finetune.dataset. result is the token-free eval (no API key). The judged eval needs an OpenRouter key: blind against the SFT student, the final model scores +6.3 points on a 0 to 100 scale, mean of seeds 2, 3 and 4 (+5.9, +7.9, +5.1)."  # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+limitations: "The headline number says whether a build comes out, not how good it looks; build quality is measured by the judged eval in notes, which needs an OpenRouter key. The teacher model still scores about 18 judged points higher than ours. All training and eval requests are for the largest build size."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

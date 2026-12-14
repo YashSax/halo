@@ -1,45 +1,54 @@
 # Submission
 
-<!-- One page at most. This file says in words what submission.yaml says in fields, so keep the two in step:
-update this file in the same commit as the manifest, and state no number here that the manifest does not hold. -->
-
 ## Track
 
-- Track: <!-- for example opt-gemma or ft-gpt-oss -->
-- Model: <!-- its Hub ID, for example openai/gpt-oss-20b: the same value as extra.model in submission.yaml -->
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
-- Team lead: <!-- @github-handle -->
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Track: ft-mistral
+- Model: mistralai/Ministral-3-8B-Instruct-2512-BF16
+- Best-use tracks: modal, openrouter
+- Team lead: @YashSax
+- Branch of the public fork that holds the final code: work
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+textcraft post-trains Ministral 3 8B to turn a text request into a Minecraft build of up to 128×128×128 blocks. The
+model writes a short plan and a Python program; the program runs in a sandbox and the blocks and entities it
+places are the build. Everything is in the `textcraft/` folder; Halo itself is unchanged. Training has three stages,
+all run with Halo on Modal: SFT on programs written by a teacher model, SFT on the best of four judged samples per
+request, and offline GRPO with positive advantages only. The rewards come from a vision model that scores pictures
+of the four builds of a request side by side without knowing which is which. The result is an 8B open model that
+builds live in the game through a Fabric mod.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+Share of 160 held-out xlarge build requests whose program runs and places blocks: 29.38 percent for the base model,
+86.67 percent for ours. One H100, 3 repeats (seeds 0, 1 and 2), one reply per request, temperature 1.0, min_p 0.05,
+at most 8192 new tokens, thinking off. The base model is given the full function reference as its system prompt,
+the student its short training system line. Programs run on the 128-block grid with a 6 second limit.
+
+- seed 0: 29.38 -> 86.88
+- seed 1: 31.88 -> 87.5
+- seed 2: 26.88 -> 85.62
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+cd textcraft && python -m training.eval_builds --model YashSax/textcraft-ministral-8b
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+One GPU. Measured on an H100, where it takes 42 minutes (76 for the base model, whose prompt is longer). It needs no
+API key and installs nothing beyond the Halo image.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+Nothing from other participants. Third-party models and tools are listed in the writeup.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+The headline number says whether a build comes out, not how good it looks. Build quality is measured by a judged
+eval that needs an OpenRouter key: blind against our own SFT model, the final model scores +6.3 points on a 0 to
+100 scale (mean of seeds 2, 3 and 4). The teacher model still scores about 18 points higher than ours in the same
+kind of comparison. All training and eval requests are for the largest build size.
 
 ## Acknowledgment
-
-<!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
 - Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD -->
