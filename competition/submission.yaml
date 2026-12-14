@@ -31,10 +31,10 @@ track: "ft-mistral"
 partner_tracks: [modal, openrouter]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Blockdreamer: Ministral 3 8B post-trained to write Minecraft builds as programs"
+title: "Imaginari: Ministral 3 8B post-trained to write Minecraft builds as programs"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Ministral 3 8B is post-trained with Halo to turn a text request into a Python program that places a Minecraft build of up to 128x128x128 blocks, with people and animals. Three stages: SFT on teacher programs, SFT on the best of four judged samples per request, and offline GRPO with positive advantages only, with rewards from a vision model that scores pictures of each group of builds blind. Everything is in blockdreamer/; Halo itself is unchanged."
+description: "Ministral 3 8B is post-trained with Halo to turn a text request into a Python program that places a Minecraft build of up to 128x128x128 blocks, with people and animals. Three stages: SFT on teacher programs, SFT on the best of four judged samples per request, and offline GRPO with positive advantages only, with rewards from a vision model that scores pictures of each group of builds blind. Everything is in imaginari/; Halo itself is unchanged."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,7 +54,7 @@ base_commit: "d18283633f241412d888c2d9a3c3858698be38bd"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "cd blockdreamer && python -m training.eval_builds --model YashSax/blockdreamer-ministral-8b"       # ONE command that reproduces your result
+  command: "cd imaginari && python -m training.eval_builds --model YashSax/imaginari-ministral-8b"       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H100"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -106,15 +106,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "https://huggingface.co/YashSax/blockdreamer-ministral-8b"  # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "https://huggingface.co/YashSax/imaginari-ministral-8b"  # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "blockdreamer/training/modal_grpo.py"  # path of the Halo config you trained with
-  command: "bash blockdreamer/training/recipes/xl2_r2_pos.sh"  # the training command you ran. Its seed goes in result.seed.
-  dataset: "https://huggingface.co/datasets/YashSax/blockdreamer-grpo-data"  # where your FULL training dataset is, on HuggingFace
-  dataset_code: "blockdreamer/training/xl_prompts.py"  # path of the code that generated it
+  recipe: "imaginari/training/modal_grpo.py"  # path of the Halo config you trained with
+  command: "bash imaginari/training/recipes/xl2_r2_pos.sh"  # the training command you ran. Its seed goes in result.seed.
+  dataset: "https://huggingface.co/datasets/YashSax/imaginari-grpo-data"  # where your FULL training dataset is, on HuggingFace
+  dataset_code: "imaginari/training/xl_prompts.py"  # path of the code that generated it
   generated_with: ["anthropic: claude-opus-5-5", "anthropic: claude-haiku-5-5", "openrouter: openai/gpt-6.1-terra", "openrouter: z-ai/glm-5.3-flash"]  # models that generated the data, each as "<service>: <model>"
-  eval_command: "cd blockdreamer && python -m training.eval_builds --model <hub id>"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: "blockdreamer/data/eval/xlarge_eval/prompts.jsonl"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "cd imaginari && python -m training.eval_builds --model <hub id>"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "imaginari/data/eval/xlarge_eval/prompts.jsonl"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: "https://x.com/t0m_win/status/2132374954012561663"            # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -152,7 +152,7 @@ final_review: true
 #   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
-trajectories: ["https://huggingface.co/datasets/YashSax/blockdreamer-trajectories"]
+trajectories: ["https://huggingface.co/datasets/YashSax/imaginari-trajectories"]
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: "https://blockdreamer.lovable.app/writeup"       # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
